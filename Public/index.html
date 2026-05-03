@@ -39,8 +39,8 @@
 
     <!-- FORM VIEW -->
     <div id="viewForm" class="view active">
-        <h1 class="section-title">Help &amp; Support</h1>
-        <p class="section-sub">Fill out the form below and our team will respond within 24 hours.</p>
+        <h1 class="section-title" id="formTitle">New Support Ticket</h1>
+        <p class="section-sub" id="formSub">Fill out the form below and our team will respond within 24 hours.</p>
 
         <div id="alertSuccess" class="alert alert-success">
             ✓ Your ticket was submitted successfully. We'll get back to you within 24 hours.
@@ -49,6 +49,7 @@
 
         <div class="form-card">
             <form id="supportForm">
+                <input type="hidden" id="ticketId" value="">
                 <div class="form-row">
                     <div class="form-group">
                         <label for="fullName">Full Name</label>
@@ -132,6 +133,7 @@
                         <th>Subject</th>
                         <th>Priority</th>
                         <th>Date</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="ticketsBody">
@@ -148,10 +150,21 @@
 </main>
 
 <script>
-    const FORM_ENDPOINT  = 'php/support_ticket.php';
-    const TABLE_ENDPOINT = 'php/get_tickets.php';
+    const FORM_ENDPOINT   = 'php/support_ticket.php';
+    const TABLE_ENDPOINT  = 'php/get_tickets.php';
+    const UPDATE_ENDPOINT = 'php/update_ticket.php';
+    const DELETE_ENDPOINT = 'php/delete_ticket.php';
+
+    let currentTickets = [];
 
     function switchView(view) {
+        if (view === 'form' && !document.getElementById('ticketId').value) {
+            document.getElementById('supportForm').reset();
+            document.getElementById('formTitle').textContent = 'New Support Ticket';
+            document.getElementById('formSub').textContent = 'Fill out the form below and our team will respond within 24 hours.';
+            document.getElementById('submitBtn').textContent = 'Send Message';
+        }
+        
         document.getElementById('viewForm').classList.toggle('active', view === 'form');
         document.getElementById('viewTable').classList.toggle('active', view === 'table');
         document.getElementById('btnForm').classList.toggle('active', view === 'form');
@@ -188,6 +201,8 @@
                 return;
             }
 
+            currentTickets = json.data;
+            
             body.innerHTML = json.data.map((t, i) => `
                 <tr>
                     <td style="color:var(--text-muted);font-size:0.8rem">${i + 1}</td>
@@ -197,9 +212,51 @@
                     <td>${t.subject}</td>
                     <td>${priorityBadge(t.priority)}</td>
                     <td style="color:var(--text-muted);font-size:0.82rem">${formatDate(t.created_at)}</td>
+                    <td class="actions">
+                        <button class="btn-action btn-edit" onclick="editTicket(${t.id})">Edit</button>
+                        <button class="btn-action btn-delete" onclick="deleteTicket(${t.id})">Delete</button>
+                    </td>
                 </tr>`).join('');
         } catch (err) {
-            body.innerHTML = `<tr><td colspan="7"><div class="empty-state"><p style="color:var(--danger)">Error loading tickets: ${err.message}</p></div></td></tr>`;
+            body.innerHTML = `<tr><td colspan="8"><div class="empty-state"><p style="color:var(--danger)">Error loading tickets: ${err.message}</p></div></td></tr>`;
+        }
+    }
+
+    function editTicket(id) {
+        const t = currentTickets.find(ticket => ticket.id === id);
+        if (!t) return;
+        
+        document.getElementById('ticketId').value = t.id;
+        document.getElementById('fullName').value = t.full_name;
+        document.getElementById('ruc').value      = t.ruc;
+        document.getElementById('email').value    = t.email;
+        document.getElementById('category').value = t.category;
+        document.getElementById('subject').value  = t.subject;
+        document.getElementById('message').value  = t.message;
+        document.getElementById('priority').value = t.priority;
+        
+        document.getElementById('formTitle').textContent = 'Edit Ticket #' + t.id;
+        document.getElementById('formSub').textContent = 'Update the details for this support ticket.';
+        document.getElementById('submitBtn').textContent = 'Save Changes';
+        
+        switchView('form');
+    }
+
+    async function deleteTicket(id) {
+        if (!confirm('Are you sure you want to delete this ticket? This action cannot be undone.')) return;
+        
+        try {
+            const res = await fetch(DELETE_ENDPOINT, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: id })
+            });
+            const data = await res.json();
+            
+            if (!res.ok) throw new Error(data.error || 'Failed to delete');
+            loadTickets();
+        } catch (err) {
+            alert('Error: ' + err.message);
         }
     }
 
@@ -213,8 +270,9 @@
         success.style.display = 'none';
         error.style.display   = 'none';
         btn.disabled          = true;
-        btn.textContent       = 'Sending...';
+        btn.textContent       = 'Processing...';
 
+        const ticketId = document.getElementById('ticketId').value;
         const payload = {
             full_name: document.getElementById('fullName').value.trim(),
             ruc:       document.getElementById('ruc').value.trim(),
@@ -226,7 +284,10 @@
         };
 
         try {
-            const res  = await fetch(FORM_ENDPOINT, {
+            const endpoint = ticketId ? UPDATE_ENDPOINT : FORM_ENDPOINT;
+            if (ticketId) payload.id = ticketId;
+
+            const res  = await fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -236,7 +297,12 @@
             if (!res.ok) throw new Error(data.error || 'Unexpected error');
 
             success.style.display = 'block';
+            success.textContent = ticketId ? '✓ Ticket updated successfully!' : '✓ Your ticket was submitted successfully.';
+            
             this.reset();
+            document.getElementById('ticketId').value = '';
+            document.getElementById('formTitle').textContent = 'New Support Ticket';
+            document.getElementById('formSub').textContent = 'Fill out the form below and our team will respond within 24 hours.';
         } catch (err) {
             error.style.display   = 'block';
             error.textContent     = 'Error: ' + err.message;
